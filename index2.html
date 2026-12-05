@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Akkoordtrainer</title>
+<style>
+body{font-family:-apple-system,sans-serif;margin:0;padding:16px;text-align:center;background:#fff;color:#111;min-height:100vh;box-sizing:border-box}
+body.ok{background:#c9f2cf}body.no{background:#ffd0cc}
+button{font-size:20px;padding:12px 20px;margin:6px;border-radius:12px;border:1px solid #999;background:#f4f4f4;color:#111}
+button.on{background:#1565d8;color:#fff}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;max-width:800px;margin:auto}
+#list label{display:flex;gap:8px;align-items:center;font-size:20px}
+#list span{width:30px;text-align:right}#list i{width:24px;font-style:normal}
+input{font-size:22px;padding:8px;width:100%;min-width:0}
+#chord{font-size:min(28vw,150px);font-weight:700;margin:30px 0}
+.big{font-size:28px;min-height:36px;margin:12px}
+[hidden]{display:none!important}
+</style></head><body>
+<nav><button id="t1" class="on">Akkoorden</button><button id="t2">Oefenen</button></nav>
+<section id="p1"><p>Tik tot 20 akkoorden in (bv. G, Ab, F#m, Bb7, Cmaj7, C/E)</p><div id="list"></div><button id="clear">Alles wissen</button></section>
+<section id="p2" hidden>
+<p id="dev">MIDI zoeken…</p><p id="score"></p><div id="chord"></div><div class="big" id="step"></div>
+<div class="big" id="msg"></div><div class="big" id="played"></div><div class="big" id="ans"></div>
+<button id="show">Toon antwoord</button><button id="skip">Volgende</button><button id="retry">MIDI opnieuw zoeken</button>
+</section>
+<script>
+const $=id=>document.getElementById(id);
+const N=["C","Db","D","Eb","E","F","F#","G","Ab","A","Bb","B"];
+const Q={"":"047",maj:"047",m:"037",min:"037","-":"037",dim:"036","°":"036",aug:"048","+":"048",sus2:"027",sus4:"057",sus:"057","5":"07",
+"6":"0479",m6:"0379","7":"047a",maj7:"047b",M7:"047b","Δ":"047b","Δ7":"047b",m7:"037a",min7:"037a","-7":"037a",m7b5:"036a","ø":"036a","ø7":"036a",
+dim7:"0369","°7":"0369",mmaj7:"037b",mM7:"037b","7sus4":"057a",add9:"0472",madd9:"0372","69":"04792","9":"047a2",maj9:"047b2",m9:"037a2","7b9":"047a1","7#9":"047a3"};
+function note(s){const m=/^([A-Ga-g])([#♯b♭]*)/.exec(s);if(!m)return null;
+ let v={C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1].toUpperCase()];for(const c of m[2])v+="#♯".includes(c)?1:-1;
+ return{v:(v+12)%12,rest:s.slice(m[0].length)}}
+function parse(t){const p=t.replace(/\s/g,"").replace("6/9","69").split("/");if(p.length>2)return null;
+ const r=note(p[0]);if(!r)return null;let q=r.rest.replace(/♭/g,"b").replace(/♯/g,"#");
+ if(!Object.hasOwn(Q,q)){q=q.toLowerCase();if(!/^(maj|min|dim|aug|sus|add)/.test(q)||!Object.hasOwn(Q,q))return null}
+ const iv=[...Q[q]].map(c=>parseInt(c,12)),tones=iv.map(i=>(r.v+i)%12),need=new Set(tones);
+ if(iv.length==5)need.delete((r.v+7)%12);let bass=null;
+ if(p[1]!==undefined){const b=note(p[1]);if(!b||b.rest)return null;bass=b.v;need.add(bass);if(!tones.includes(bass))tones.unshift(bass)}
+ return{name:t.trim(),tones,need,bass}}
+let items=Array(20).fill("");
+try{const s=JSON.parse(localStorage.getItem("akk"));if(Array.isArray(s))items=s}catch(e){}
+const save=()=>{try{localStorage.setItem("akk",JSON.stringify(items))}catch(e){}};
+function build(){$("list").innerHTML="";items.forEach((v,i)=>{const l=document.createElement("label");l.innerHTML=`<span>${i+1}.</span><input autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"><i></i>`;
+ const f=l.querySelector("input"),m=l.querySelector("i");f.value=v;const upd=()=>m.textContent=!f.value.trim()?"":parse(f.value)?"✅":"❌";
+ f.oninput=()=>{items[i]=f.value;save();upd()};upd();$("list").append(l)})}
+const L=["Grondligging","1e omkering","2e omkering"];let step=0;
+const steps=()=>cur.bass!==null?1:Math.min(3,cur.tones.length);
+const wanted=()=>cur.bass!==null?cur.bass:cur.tones[step];
+function label(){$("step").textContent=!cur?"":cur.bass!==null?"Bas: "+N[cur.bass]:`${L[step]} (${step+1}/${steps()})`}
+let cur=null,done=false,miss=false,good=0,total=0,timer;const held=new Set();
+const chords=()=>items.map(parse).filter(Boolean);
+function score(){$("score").textContent=`Juist in één keer: ${good} / ${total}`}
+function next(){clearTimeout(timer);const l=chords(),o=l.filter(c=>c.name!=cur?.name);cur=o[Math.random()*o.length|0]||l[0]||null;
+ done=miss=false;step=0;label();document.body.className="";$("chord").textContent=cur?cur.name:"–";$("msg").textContent=cur?"Speel het akkoord":"Vul eerst akkoorden in.";$("ans").textContent="";score()}
+function changed(){$("played").textContent="Je speelt: "+[...held].sort((a,b)=>a-b).map(n=>N[n%12]).join(" ");
+ clearTimeout(timer);if($("p2").hidden||!cur)return;
+ if(!held.size){if(done){if(step+1<steps()){step++;done=false;label();$("msg").textContent="Speel nu: "+L[step].toLowerCase();$("ans").textContent=""}else{next();return}}document.body.className="";return}
+ if(!done)timer=setTimeout(check,400)}
+function check(){const pc=new Set([...held].map(n=>n%12)),extra=[...pc].filter(n=>!cur.tones.includes(n)),lack=[...cur.need].filter(n=>!pc.has(n));
+ let cls="no",msg;
+ if(extra.length)msg="❌ Fout: "+extra.map(n=>N[n]).join(", ")+" hoort er niet bij";
+ else if(lack.length){cls="";msg="Nog niet volledig"}
+ else if(Math.min(...held)%12!=wanted())msg="❌ Juiste noten, maar onderaan moet "+N[wanted()]+" liggen";
+ else{cls="ok";msg="😊 Juist! Laat de toetsen los.";done=true;if(step+1>=steps()){total++;if(!miss)good++;score()}}
+ if(cls=="no")miss=true;document.body.className=cls;$("msg").textContent=msg}
+function onMidi(e){const[s,n,v]=e.data,t=s&0xf0;if(t==0x90&&v>0)held.add(n);else if(t==0x80||t==0x90)held.delete(n);else return;changed()}
+async function midi(){if(!navigator.requestMIDIAccess){$("dev").textContent="Deze browser ondersteunt geen MIDI.";return}
+ try{const a=await navigator.requestMIDIAccess();const hook=()=>{const names=[];a.inputs.forEach(i=>{if(i.state!="disconnected"){i.onmidimessage=onMidi;names.push(i.name)}});
+ $("dev").textContent=names.length?"Verbonden: "+names.join(", "):"Geen MIDI-apparaat gevonden";};a.onstatechange=()=>{held.clear();hook()};hook()}
+ catch(e){$("dev").textContent="Geen toegang tot MIDI."}}
+function tab(n){$("p1").hidden=n!=1;$("p2").hidden=n!=2;$("t1").className=n==1?"on":"";$("t2").className=n==2?"on":"";document.body.className="";clearTimeout(timer);if(n==2)next()}
+$("t1").onclick=()=>tab(1);$("t2").onclick=()=>tab(2);$("skip").onclick=next;$("retry").onclick=midi;
+$("show").onclick=()=>{if(cur){miss=true;const k=cur.bass!==null?Math.max(0,cur.tones.indexOf(cur.bass)):step;$("ans").textContent=[...cur.tones.slice(k),...cur.tones.slice(0,k)].map(n=>N[n]).join(" - ")}};
+$("clear").onclick=()=>{if(confirm("Alle akkoorden wissen?")){items=Array(20).fill("");save();build();cur=null}};
+build();midi();
+</script></body></html>
